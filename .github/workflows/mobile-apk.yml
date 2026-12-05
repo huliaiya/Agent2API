@@ -194,12 +194,15 @@ jobs:
       - name: 构建 release APK
         if: steps.meta.outputs.is_release == 'true'
         working-directory: desktop-tauri/mobile/android
-        run: ./gradlew assembleRelease --no-daemon --stacktrace
+        # gradlew 在仓库里记的是 100644（上游在 Windows 上开发，从不调
+        # ./gradlew），Linux runner 上直接执行会 Permission denied（退出码 126）。
+        # 用 sh 显式解释执行，不动仓库里的文件模式。
+        run: sh gradlew assembleRelease --no-daemon --stacktrace
 
       - name: 构建 debug APK
         if: steps.meta.outputs.is_release != 'true'
         working-directory: desktop-tauri/mobile/android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: sh gradlew assembleDebug --no-daemon --stacktrace
 
       - name: 收集产物
         id: collect
