@@ -35,6 +35,18 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!-- 本机网关：长期监听 0.0.0.0:<port>，必须前台服务。
+             specialUse 而非 dataSync，是因为 dataSync 从 Android 15 起
+             有 6 小时/24 小时的硬配额，到点系统直接停服务。 -->
+        <service
+            android:name=".GatewayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="local_api_gateway" />
+        </service>
     </application>
 
     <!-- Permissions -->
@@ -42,4 +54,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Android 13+ 不授予也能跑前台服务，只是通知不可见；申请只为把状态显示出来 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- WifiManager.createWifiLock 需要它 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 </manifest>

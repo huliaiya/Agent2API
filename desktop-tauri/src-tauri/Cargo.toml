@@ -27,6 +27,10 @@ homepage = "https://github.com/aimod-cc/Agent2API"
 # default-members —— 桌面三条流水线跑 `cargo build` 时不该为它链接一遍 .so。
 members = ["server", "server-android"]
 default-members = [".", "server"]
+# 必须 resolver = "2"：server 在 target.'cfg(target_os = "android")' 里给
+# rquickjs 额外开了 bindgen feature，resolver 1 会把它并到所有 target 上，
+# 导致桌面构建也去调 libclang。
+resolver = "2"
 
 [lib]
 name = "workbuddy_proxy_desktop_lib"

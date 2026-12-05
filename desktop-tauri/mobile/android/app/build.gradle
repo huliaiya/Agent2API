@@ -25,6 +25,11 @@ android {
         versionCode rootProject.ext.apkVersionCode
         versionName rootProject.ext.apkVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            // 网关的 .so（agent2api-server 交叉编译，见 src-tauri/server-android）
+            // 单 ABI 就有几十 MB，x86 只用于模拟器，不跟正式包一起发。
+            abiFilters 'arm64-v8a'
+        }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61

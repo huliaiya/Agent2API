@@ -151,6 +151,11 @@ jobs:
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           sudo apt-get update -qq
           sudo apt-get install -y -qq libclang-dev
+          # clang-sys 不一定能在 ubuntu 的多版本布局里自己找到 libclang。
+          LIBCLANG=$(find /usr/lib -name 'libclang.so' -print -quit 2>/dev/null || true)
+          if [ -n "$LIBCLANG" ]; then
+            echo "LIBCLANG_PATH=$(dirname "$LIBCLANG")" >> "$GITHUB_ENV"
+          fi
 
       - name: 缓存 Rust 构建
         # 网关依赖树很重（wasmtime / reqwest / rusqlite bundled），冷编一次
@@ -165,12 +170,26 @@ jobs:
         run: |
           set -euo pipefail
           cargo install cargo-ndk --locked
+          # rquickjs 在 Android 上走 bindgen（没有预生成 bindings），
+          # 得告诉 clang 用 NDK 的 sysroot 解析 C 头。
+          SYSROOT="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          export BINDGEN_EXTRA_CLANG_ARGS_aarch64-linux-android="--target=aarch64-linux-android --sysroot=$SYSROOT -I$SYSROOT/usr/include -I$SYSROOT/usr/include/aarch64-linux-android"
           # -o 指向 AGP 的默认 jniLibs 目录：Gradle 会自动把里面的
           # arm64-v8a/libagent2api_gateway.so 打进 APK。
           cargo ndk -t arm64-v8a \
             -o ../mobile/android/app/src/main/jniLibs \
             build -p agent2api-android --release
           ls -lh ../mobile/android/app/src/main/jniLibs/arm64-v8a/
+
+      - name: 导出更新后的 Cargo.lock
+        # 临时步骤：bindgen 是 rquickjs-sys 的 optional build-dependency，
+        # 新增后 Cargo.lock 会变；rust-tests 跑 --locked，需要把它写回仓库。
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cargo-lock
+          path: desktop-tauri/src-tauri/Cargo.lock
+          if-no-files-found: ignore
 
       - name: 指向 runner 的 JDK
         # android/gradle.properties 里写死了本机的 org.gradle.java.home

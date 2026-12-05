@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ApkUpdaterPlugin.class);
         registerPlugin(ImageSaverPlugin.class);
         registerPlugin(ExternalUrlPlugin.class);
+        registerPlugin(GatewayPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

@@ -25,6 +25,13 @@
 //! 就等于把额度对整段 Wi-Fi 开放。因此这里与 headless 形态同口径：
 //! 管理面要求管理员账号，转发面在没配 Key 时 fail-closed。
 //!
+//! ── 为什么不托管面板 ──────────────────────────────────────
+//! 桌面版会把 `ui/` 静态目录托管在 `/` 上。那套面板有 15MB，
+//! 打进 APK 会让安装包大一倍多，而手机上的管理需求（看状态、
+//! 建 Key、开关）App 自己的界面已经覆盖。所以这里不调
+//! `set_ui_dir`，网关只出 API：局域网设备用 `http://<IP>:<port>/v1/*`
+//! 配 Key 访问。真要看完整面板，用电脑端的网关。
+//!
 //! ── 日志 ────────────────────────────────────────────────────
 //! Android 应用的 stdout/stderr 指向 /dev/null，`eprintln` 在 logcat 里
 //! 看不到。关键节点额外走一次 `__android_log_write`，排查时
@@ -32,7 +39,6 @@
 
 use std::net::IpAddr;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -113,18 +119,16 @@ pub extern "system" fn Java_com_agent2api_mobile_GatewayBridge_nativeStart(
     mut env: JNIEnv,
     _class: JClass,
     home_dir: JString,
-    ui_dir: JString,
     port: i32,
     host: JString,
 ) -> jstring {
     let reply = catch_unwind(AssertUnwindSafe(|| {
         let home = read_string(&mut env, &home_dir)?;
-        let ui = read_string(&mut env, &ui_dir)?;
         let bind = read_string(&mut env, &host)?;
         if !(1..=65535).contains(&port) {
             return Err(format!("端口不合法: {port}"));
         }
-        start_gateway(&home, &ui, port as u16, &bind)
+        start_gateway(&home, port as u16, &bind)
             .map(|port| format!("{{\"ok\":true,\"port\":{port}}}"))
     }))
     .unwrap_or_else(|_| Err("网关启动时发生 panic".to_string()));
@@ -172,7 +176,7 @@ pub extern "system" fn Java_com_agent2api_mobile_GatewayBridge_nativeStatus(
     new_string(&mut env, &payload)
 }
 
-fn start_gateway(home: &str, ui: &str, port: u16, bind: &str) -> Result<u16, String> {
+fn start_gateway(home: &str, port: u16, bind: &str) -> Result<u16, String> {
     let mut guard = GATEWAY
         .lock()
         .map_err(|_| "网关状态锁已中毒".to_string())?;
@@ -185,12 +189,10 @@ fn start_gateway(home: &str, ui: &str, port: u16, bind: &str) -> Result<u16, Str
         .parse()
         .map_err(|_| format!("监听地址不合法: {bind}"))?;
 
-    // 见模块头：这两行必须在 bootstrap 之前。
+    // 见模块头：这一行必须在 bootstrap 之前。
     std::env::set_var("AGENT2API_PROXY_HOME", home);
-    std::env::set_var("AGENT2API_UI_DIR", ui);
 
-    let mut state = ServerState::bootstrap(port, host).map_err(|reason| format!("网关初始化失败: {reason}"))?;
-    state.set_ui_dir(PathBuf::from(ui));
+    let state = ServerState::bootstrap(port, host).map_err(|reason| format!("网关初始化失败: {reason}"))?;
 
     access::set_panel_gate(true);
     access::attach_db(state.db().cloned());
