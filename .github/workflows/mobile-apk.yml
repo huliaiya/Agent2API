@@ -171,12 +171,13 @@ jobs:
           set -euo pipefail
           cargo install cargo-ndk --locked
           # rquickjs 在 Android 上走 bindgen（没有预生成 bindings），
-          # 得告诉 clang 用 NDK 的 sysroot 解析 C 头。
+          # 得告诉 clang 用 NDK 的 sysroot 解析 C 头。变量名带连字符不是
+          # 合法 shell 标识符，用 env 前缀传给这一条命令。
           SYSROOT="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
-          export BINDGEN_EXTRA_CLANG_ARGS_aarch64-linux-android="--target=aarch64-linux-android --sysroot=$SYSROOT -I$SYSROOT/usr/include -I$SYSROOT/usr/include/aarch64-linux-android"
           # -o 指向 AGP 的默认 jniLibs 目录：Gradle 会自动把里面的
           # arm64-v8a/libagent2api_gateway.so 打进 APK。
-          cargo ndk -t arm64-v8a \
+          env "BINDGEN_EXTRA_CLANG_ARGS_aarch64-linux-android=--target=aarch64-linux-android --sysroot=$SYSROOT -I$SYSROOT/usr/include -I$SYSROOT/usr/include/aarch64-linux-android" \
+            cargo ndk -t arm64-v8a \
             -o ../mobile/android/app/src/main/jniLibs \
             build -p agent2api-android --release
           ls -lh ../mobile/android/app/src/main/jniLibs/arm64-v8a/
