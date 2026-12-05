@@ -8,6 +8,7 @@ import { isChineseUnits, type UnitsPreference } from '../core/units'
 import { baseLabel, nativePlatform, openExternalUrl, serverIdentity } from '../core/servers'
 import { useLoginNoAutoOpen } from '../../../ui-shared/login-browser-prefs'
 import { store, useStore, type ThemeMode } from '../core/store'
+import { LocalGatewayCard } from './LocalGatewayCard'
 import {
   APP_VERSION,
   cancelApkDownload,
@@ -254,6 +255,8 @@ export function SettingsView() {
           </ListGroup>
         </>
       ) : null}
+
+      <LocalGatewayCard />
 
       <SectionHeader
         title='网关连接'
