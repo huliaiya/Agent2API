@@ -1,0 +1,27 @@
+[package]
+name = "agent2api-android"
+version = "3.6.1"
+description = "Agent2API 网关的 Android 承载层 — 把 agent2api-server 编成 .so 供 App 内前台服务调用"
+authors = ["Agent2API"]
+edition = "2021"
+rust-version = "1.88"
+license = "AGPL-3.0-only"
+repository = "https://github.com/aimod-cc/Agent2API"
+homepage = "https://github.com/aimod-cc/Agent2API"
+
+# ── 为什么是独立 crate 而不是给 agent2api-server 加 cdylib ────
+# 桌面端链接的是 agent2api-server 的 rlib。若在原 crate 上直接加
+# `crate-type = ["rlib", "cdylib"]`，每一次桌面构建（CI 的 windows/macos/
+# linux 三条流水线）都会额外链接一遍完整的 .so/.dll，白花几分钟。
+# 这层薄壳只做三件事：接 JNI、持住运行中的句柄、把错误翻成 Java 能读的
+# 字符串。网关行为一个字都不在这里 —— 它全在 agent2api-server 里，
+# 所以 Android 版与桌面版/headless 版的账号、API Key、面板、转发逐字一致。
+[lib]
+name = "agent2api_gateway"
+crate-type = ["cdylib"]
+
+[dependencies]
+agent2api-server = { path = "../server" }
+# 只用到 JNIEnv / JString 与 jstring 返回类型，不引 Android 相关扩展。
+jni = "0.21"
+tokio = { version = "1", features = ["rt-multi-thread"] }

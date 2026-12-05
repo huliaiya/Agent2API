@@ -23,7 +23,9 @@ homepage = "https://github.com/aimod-cc/Agent2API"
 # `agent2api-provider-protocol`（见 `server/Cargo.toml`）。
 # 本 workspace 只剩网关本体；插件作者用的 trait / serve 主循环也在那个仓库里。
 [workspace]
-members = ["server"]
+# server-android 只是 Android 构建的入口（cdylib 薄壳），刻意不进
+# default-members —— 桌面三条流水线跑 `cargo build` 时不该为它链接一遍 .so。
+members = ["server", "server-android"]
 default-members = [".", "server"]
 
 [lib]

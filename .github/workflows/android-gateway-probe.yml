@@ -1,0 +1,55 @@
+name: android-gateway-probe
+
+# 临时探针：只验证 `agent2api-android` 能否交叉编译到 aarch64-linux-android。
+# 网关依赖树里有 wasmtime（cranelift）与 rquickjs（bindgen），二者在
+# Android 目标上的可编译性未经验证 —— 这一步过了，整条方案才成立。
+# 验证完成后本文件删除。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: 交叉编译探针
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 安装 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: 安装 Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: 安装 NDK 与 libclang
+        run: |
+          set -euo pipefail
+          NDK_VERSION=27.2.12479018
+          sdkmanager --install "ndk;$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libclang-dev
+
+      - name: 缓存 Rust 构建
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-tauri/src-tauri -> target
+          key: android-arm64-probe
+
+      - name: 交叉编译 agent2api-android
+        working-directory: desktop-tauri/src-tauri
+        run: |
+          set -euo pipefail
+          cargo install cargo-ndk --locked
+          cargo ndk -t arm64-v8a -o /tmp/jniLibs build -p agent2api-android --release
+          ls -lh /tmp/jniLibs/arm64-v8a/
+          file /tmp/jniLibs/arm64-v8a/libagent2api_gateway.so
