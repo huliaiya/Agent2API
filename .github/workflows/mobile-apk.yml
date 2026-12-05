@@ -177,7 +177,9 @@ jobs:
             echo "::error::缺少签名 secret：${missing[*]}。没有密钥无法产出可安装的 release APK；若要验证构建链路，请手动触发本工作流（手动触发走 debug 包，不读 secret）。"
             exit 1
           fi
-          printf '%s' "$KEYSTORE_B64" | base64 -d > ../agent2api-release.jks
+          # keystore.properties 里的 storeFile 是相对 app 模块解析的，
+          # 所以 ../agent2api-release.jks 落在本目录（android/），不是上一级。
+          printf '%s' "$KEYSTORE_B64" | base64 -d > agent2api-release.jks
           # 不用缩进 heredoc：密码前后的空格会让 Gradle 报
           # 「keystore was tampered with, or password was incorrect」
           {
@@ -188,7 +190,7 @@ jobs:
           } > keystore.properties
           # 先验密钥本身：base64 断了、密码填错、别名不对，都会在几十秒里
           # 报出来，而不是等 Gradle 跑到打包末尾才报一个看不出根因的错。
-          keytool -list -keystore ../agent2api-release.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS"
+          keytool -list -keystore agent2api-release.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS"
           echo "已还原签名密钥。"
 
       - name: 构建 release APK
