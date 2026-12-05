@@ -290,6 +290,17 @@ Ambas exigem reinício para valer.
 
 **Servidor / Docker**: nenhuma opção extra — as duas formas já escutam em todos os adaptadores e servem `ui/` por padrão (`AGENT2API_UI_DIR=/app/ui` está fixo no Dockerfile). Basta que a porta do contêiner ou do serviço seja alcançável pela rede local. Se você definiu `AGENT2API_HOST=127.0.0.1` manualmente, mude para `0.0.0.0`; se `AGENT2API_UI_DIR` apontar para um diretório inexistente, o painel retorna 404 mas a API continua funcionando.
 
+### Qual endereço informar (endereço errado nunca conecta)
+
+O celular deve usar o **IP da rede local da máquina que roda o gateway**, não `127.0.0.1` — no celular, `127.0.0.1` é o próprio celular, e o gateway não roda ali, então só resulta em `Failed to fetch`. O botão "preencher 127.0.0.1:3065" no APK serve para depurar na própria máquina do gateway.
+
+Se não conectar, verifique nesta ordem:
+
+1. Se "Permitir que outros dispositivos acessem o gateway" está realmente ligado — desligado, o gateway só escuta em `127.0.0.1` e nenhum outro dispositivo alcança. É a causa mais comum;
+2. Se o firewall do computador libera a porta (o Windows pergunta na primeira execução — clique em "Permitir"; se nunca perguntar, crie uma regra de entrada manualmente);
+3. Se celular e computador estão na mesma sub-rede — Wi-Fi de visitantes e "isolamento de AP" separam dispositivos da mesma sub-rede;
+4. Quando o computador tem várias placas de rede (VPN, VM, WSL), o IP mostrado no app pode não ser o que o celular alcança — confira com `ipconfig` (Windows) ou `ip a` (Linux / macOS).
+
 ### Abrir no celular (navegador / PWA)
 
 `http://<IP da rede local da máquina que roda o gateway>:3065/m`

@@ -145,9 +145,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_SHA: ${{ steps.meta.outputs.sha }}
+          REF_NAME: ${{ steps.meta.outputs.ref }}
         run: |
           set -euo pipefail
           REQUIRED_WORKFLOWS=("frontend-artifacts.yml" "rust-tests.yml")
+          # 前置工作流带 paths 过滤：发布提交若只改了别的 workflow 文件，rust-tests
+          # 根本不会被触发，此时不该判失败（那会把「本次没跑」误判成「本次没过」）。
+          # 改为主动派发一次，让门禁继续基于真实校验结果而不是靠等待空转。
+          declare -A DISPATCHED=()
+          declare -A DISPATCH_AT=()
           echo "→ 检查提交 $TARGET_SHA 的前置质量门禁（${REQUIRED_WORKFLOWS[*]}）…"
 
           for attempt in $(seq 1 240); do
@@ -184,12 +190,32 @@ jobs:
                 | sort_by(.run_number) | last // empty
               ' <<<"$RUNS_JSON")"
               if [[ -z "$LATEST_DONE" ]]; then
-                if [[ "$attempt" -ge 9 ]]; then
-                  echo "::error::未找到提交 $TARGET_SHA 对应的工作流 $wf 运行记录。请先将发布提交推送到 main 或 beta 分支以触发并通过 CI 校验，再推送版本标签。"
+                # 该提交没有这条工作流的任何运行记录 —— 要么 paths 过滤没匹配上，
+                # 要么刚推上去还没被 GitHub 调度。先等几轮，仍无记录就主动派发。
+                if [[ -z "${DISPATCHED[$wf]:-}" ]]; then
+                  if [[ "$attempt" -lt 6 ]]; then
+                    ALL_PASSED=false
+                    WAIT_REASONS+=("$wf(等待触发)")
+                    continue
+                  fi
+                  echo "→ 提交 $TARGET_SHA 未触发 $wf（paths 过滤未匹配），主动派发一次以取得真实校验结果…"
+                  if ! gh workflow run "$wf" --ref "$REF_NAME" --repo "$GITHUB_REPOSITORY"; then
+                    echo "::error::无法为 $wf 主动派发运行（ref: $REF_NAME）。请确认该工作流在默认分支上支持 workflow_dispatch，且 ref 有效。"
+                    exit 1
+                  fi
+                  DISPATCHED[$wf]=1
+                  DISPATCH_AT[$wf]=$attempt
+                  ALL_PASSED=false
+                  WAIT_REASONS+=("$wf(已派发)")
+                  continue
+                fi
+                # 派发过却一直没出现运行记录：给 5 分钟，再没有就是派发没落地
+                if (( attempt - DISPATCH_AT[$wf] >= 30 )); then
+                  echo "::error::已为 $wf 派发运行（ref: $REF_NAME），但提交 $TARGET_SHA 上始终没有运行记录。请检查该工作流的 workflow_dispatch 配置与仓库 Actions 权限。"
                   exit 1
                 fi
                 ALL_PASSED=false
-                WAIT_REASONS+=("$wf(等待触发)")
+                WAIT_REASONS+=("$wf(派发等待)")
                 continue
               fi
 

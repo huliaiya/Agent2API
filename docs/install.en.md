@@ -290,6 +290,17 @@ Both require a restart to take effect.
 
 **Server / Docker**: no extra switches — both forms already listen on all adapters and serve `ui/` by default (`AGENT2API_UI_DIR=/app/ui` is hard-coded in the Dockerfile). You only need the container's or service's port to be reachable from the LAN. If you manually set `AGENT2API_HOST=127.0.0.1`, change it to `0.0.0.0`; if `AGENT2API_UI_DIR` points to a missing directory the panel returns 404 while the API keeps working.
 
+### Which address to enter (a wrong one always fails)
+
+The phone must use the **LAN IP of the machine running the gateway**, not `127.0.0.1` — on the phone `127.0.0.1` means the phone itself, and the gateway does not run there, so it only ever yields `Failed to fetch`. The "fill in 127.0.0.1:3065" button in the APK is for debugging on the gateway machine itself.
+
+If it will not connect, check in this order:
+
+1. Whether "Allow other devices to access the gateway" is actually on — while it is off the gateway only listens on `127.0.0.1`, so no other device can reach it. This is the most common cause;
+2. Whether the computer's firewall allows the port (Windows prompts on first start — click "Allow"; if it never prompts, add an inbound rule manually);
+3. Whether phone and computer are on the same subnet — guest Wi-Fi and "AP isolation" separate devices that share a subnet;
+4. When the computer has several NICs (VPN, VM, WSL), the IP shown in the app may not be the one the phone can reach — check with `ipconfig` (Windows) or `ip a` (Linux / macOS).
+
 ### Open it on the phone (browser / PWA)
 
 `http://<LAN IP of the machine running the gateway>:3065/m`

@@ -95,7 +95,7 @@ docker run -d --name agent2api --restart unless-stopped -p 3065:3065 -v ./data:/
 
 三种形态装完后都打开面板（`http://127.0.0.1:3065/`，服务端与 Docker 换成主机 IP）注册管理员账号，再在「网关 Key」页建一把 Key。连通性自测：`curl http://127.0.0.1:3065/health`
 
-**手机端**：浏览器打开 `http://<网关IP>:3065/m` 即可（可「添加到主屏幕」变成全屏 PWA）；想要独立图标就装 Release 里的 `Agent2API-<版本>.apk`（Android）或 `Agent2API-<版本>.ipa`（iOS，未签名，需自行重签）。细节见[安装与部署 → 手机端](./install.md#手机端)。
+**手机端**：浏览器打开 `http://<网关IP>:3065/m` 即可（填网关所在机器的局域网 IP，别填 `127.0.0.1` —— 那指手机自己）（可「添加到主屏幕」变成全屏 PWA）；想要独立图标就装 Release 里的 `Agent2API-<版本>.apk`（Android）或 `Agent2API-<版本>.ipa`（iOS，未签名，需自行重签）。细节见[安装与部署 → 手机端](./install.md#手机端)。
 
 ## 📸 界面预览
 
