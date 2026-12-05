@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
 pub(super) fn roots() -> Vec<PathBuf> {
-    let mut roots = Vec::new();
+    // 显式标注：Android 上下面三个 cfg 块全被剔除，推断不出元素类型。
+    let mut roots: Vec<PathBuf> = Vec::new();
     for name in ["Qoder", "Qoder CN"] {
         #[cfg(windows)] {
             roots.extend(registry(name));
