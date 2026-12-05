@@ -1,0 +1,267 @@
+name: mobile-apk
+
+# 在**本仓库**直接构建 Android APK，并挂到 GitHub Release。
+#
+# ── 为什么需要这份工作流 ──────────────────────────────────────
+# 上游把 Android 构建放在独立构建仓库（`Agent2Builder/agent2api-releases`），
+# 本仓库的 `build.yml` 只做一次 `repository_dispatch` 转发。这对「本仓库
+# 自己的 fork 要出自己的安装包」不适用：没有构建仓库的权限，就一个包也拿不到。
+# 这份工作流把 Android 那一段搬回本仓库，推 tag 即出包，不依赖任何外部仓库。
+#
+# ── 只有安卓，没有 iOS ────────────────────────────────────────
+# iOS 的 IPA 必须在 macOS runner 上签名，还要 Apple Developer 证书与描述文件
+# （$99/年）。缺这两样时任何构建都只会产出无法安装的未签名包，所以这里不做。
+#
+# ── 和 frontend-artifacts.yml 的关系 ──────────────────────────
+# 那道闸校验的是**入库产物** `desktop-tauri/ui/**` 能否由源码逐字节复现。
+# APK 走的是另一条产物线（`--mode apk` → `android-www/` → 同步进 android/），
+# 完全不碰 `desktop-tauri/ui/`，所以本工作流不会、也不应该触发那道校验。
+#
+# ── 签名 ──────────────────────────────────────────────────────
+# APK 必须签名才能安装（Android 不接受未签名的 release 包）。密钥与密码
+# 不入库（见根 .gitignore），从下面四个 secret 还原：
+#   ANDROID_KEYSTORE_BASE64    agent2api-release.jks 的 base64（单行）
+#   ANDROID_KEYSTORE_PASSWORD  storePassword
+#   ANDROID_KEY_ALIAS          keyAlias（示例里是 agent2api）
+#   ANDROID_KEY_PASSWORD       keyPassword
+# ⚠️ 换密钥会让已装的旧版无法覆盖升级（签名不一致），要一直用同一份。
+# 生成 base64：base64 -w0 agent2api-release.jks
+#
+# 四个 secret 缺任一个时**直接失败**，不产出未签名包 —— 一个装不上的 APK
+# 挂在 Release 上比构建失败更糟：用户会下载、安装被拒、再回来问。
+#
+# ── 没有 secret 时怎么试 ──────────────────────────────────────
+# 手动触发（workflow_dispatch）跑一遍：不读签名 secret，改用 debug keystore
+# 出一个可直接安装的调试包，只挂 workflow artifact，不进 Release。
+# 用来验证构建链路本身是否通。
+#
+# ── 和上游构建体系的关系 ──────────────────────────────────────
+# 上游的正式发版仍然走 `build.yml` → 外部构建仓库；这份工作流是为 fork
+# 自己出安卓包用的，两者互不依赖：推 tag 时它们会各自跑，产物都挂到同一个
+# Release（本工作流的 `gh release upload --clobber` 能处理 Release 已先建好的情况）。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（不带 v 前缀；留空则取 mobile/package.json 的 version）'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mobile-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    name: 构建 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 发布 Release 需要写权限的 token，检出时不要把凭据留在 .git/config
+          persist-credentials: false
+
+      - name: 解析版本号
+        id: meta
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          set -euo pipefail
+          # 发布只发生在推 tag 时。手动触发一律不出 Release（只留 artifact）：
+          # Release 公开可见、推出去收不回来，不该因为点一下按钮就顺带发生。
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            IS_RELEASE=true
+          else
+            VERSION="$INPUT_VERSION"
+            IS_RELEASE=false
+          fi
+          if [[ -z "$VERSION" ]]; then
+            VERSION="$(node -p "require('./desktop-tauri/mobile/package.json').version")"
+          fi
+          # 换行或引号会往后面的路径里注入内容
+          [[ "$VERSION" =~ ^[0-9][0-9A-Za-z.+-]*$ ]] || { echo "版本号不合法: $VERSION" >&2; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_release=$IS_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "版本号: $VERSION（发布: $IS_RELEASE）"
+
+      - name: 安装 Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          # 依赖不集中在仓库根：mobile 构建以源码方式接入 ui-kit 之外的部分，
+          # 自身 lock 在 mobile/ 下。cache-dependency-path 必须指到真实 lock，
+          # 指错会让缓存 key 永远命中不了。
+          cache: npm
+          cache-dependency-path: desktop-tauri/mobile/package-lock.json
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          # 默认会在全仓库扫 **/*.gradle*，路径写错则缓存 key 永远命不中。
+          cache-dependency-path: |
+            desktop-tauri/mobile/android/build.gradle
+            desktop-tauri/mobile/android/settings.gradle
+            desktop-tauri/mobile/android/app/build.gradle
+            desktop-tauri/mobile/android/variables.gradle
+            desktop-tauri/mobile/android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: 安装 Android SDK
+        # v4 起默认不再拉 tools 包（Google 已下架，v3 拉它会直接失败）。
+        uses: android-actions/setup-android@v4
+
+      - name: 安装 SDK 组件
+        # setup-android 只装 commandline-tools 和 platform-tools，不含 platforms
+        # / build-tools（旧默认里的 tools 包 Google 已下架）。没有这两个，AGP 会在
+        # 构建中途报「failed to find target with hash string 'android-36'」。
+        # 版本跟 variables.gradle 的 compileSdkVersion / targetSdkVersion 对齐。
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: 指向 runner 的 JDK
+        # android/gradle.properties 里写死了本机的 org.gradle.java.home
+        # （C:/Program Files/Eclipse Adoptium/...）。那个路径在 Linux runner 上
+        # 不存在，Gradle 会直接报「Java home supplied is invalid」而不是回退到
+        # JAVA_HOME，所以启动前必须换成 runner 上的真实路径。
+        # 入库的内容保持不动（本机开发还在用），只在这里覆盖。
+        #
+        # gradle-wrapper.properties 的 distributionUrl 指向腾讯云镜像（本机拉包
+        # 快）；runner 在海外拉腾讯云会慢到超时，换回官方源。
+        working-directory: desktop-tauri/mobile/android
+        run: |
+          set -euo pipefail
+          sed -i "s|^org.gradle.java.home=.*|org.gradle.java.home=$JAVA_HOME|" gradle.properties
+          grep '^org.gradle.java.home=' gradle.properties
+          sed -i 's|https\\://mirrors.cloud.tencent.com/gradle/|https\\://services.gradle.org/distributions/|' gradle/wrapper/gradle-wrapper.properties
+          grep '^distributionUrl=' gradle/wrapper/gradle-wrapper.properties
+
+      - name: 安装依赖并构建前端产物
+        run: |
+          set -euo pipefail
+          npm --prefix desktop-tauri/mobile ci --no-audit --no-fund
+          # --mode apk：产物落 android-www/，用相对路径，供 WebView 从本地加载
+          npm --prefix desktop-tauri/mobile run build:native
+
+      - name: 同步到 Android 工程
+        working-directory: desktop-tauri/mobile
+        run: npx cap sync android
+
+      - name: 还原签名密钥
+        if: steps.meta.outputs.is_release == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        working-directory: desktop-tauri/mobile/android
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$KEYSTORE_B64" ]] || missing+=("ANDROID_KEYSTORE_BASE64")
+          [[ -n "$STORE_PASSWORD" ]] || missing+=("ANDROID_KEYSTORE_PASSWORD")
+          [[ -n "$KEY_ALIAS" ]] || missing+=("ANDROID_KEY_ALIAS")
+          [[ -n "$KEY_PASSWORD" ]] || missing+=("ANDROID_KEY_PASSWORD")
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::缺少签名 secret：${missing[*]}。没有密钥无法产出可安装的 release APK；若要验证构建链路，请手动触发本工作流（手动触发走 debug 包，不读 secret）。"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > ../agent2api-release.jks
+          # 不用缩进 heredoc：密码前后的空格会让 Gradle 报
+          # 「keystore was tampered with, or password was incorrect」
+          {
+            echo "storeFile=../agent2api-release.jks"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > keystore.properties
+          # 先验密钥本身：base64 断了、密码填错、别名不对，都会在几十秒里
+          # 报出来，而不是等 Gradle 跑到打包末尾才报一个看不出根因的错。
+          keytool -list -keystore ../agent2api-release.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS"
+          echo "已还原签名密钥。"
+
+      - name: 构建 release APK
+        if: steps.meta.outputs.is_release == 'true'
+        working-directory: desktop-tauri/mobile/android
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: 构建 debug APK
+        if: steps.meta.outputs.is_release != 'true'
+        working-directory: desktop-tauri/mobile/android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: 收集产物
+        id: collect
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          mkdir -p out
+          if [[ "${{ steps.meta.outputs.is_release }}" == "true" ]]; then
+            SRC="desktop-tauri/mobile/android/app/build/outputs/apk/release"
+            NAME="Agent2API-${VERSION}-android.apk"
+          else
+            SRC="desktop-tauri/mobile/android/app/build/outputs/apk/debug"
+            NAME="Agent2API-${VERSION}-android-debug.apk"
+          fi
+          # 用 -print -quit 而不是 | head：head 读完就关管道，find 会收到 SIGPIPE
+          # （退出码 141），在 pipefail 下会把整步弄挂。
+          APK="$(find "$SRC" -maxdepth 1 -name '*.apk' -type f -print -quit)"
+          if [[ -z "$APK" ]]; then
+            echo "::error::未找到 APK 产物，检查 Gradle 输出目录：$SRC"
+            exit 1
+          fi
+          cp "$APK" "out/$NAME"
+          echo "apk=$NAME" >> "$GITHUB_OUTPUT"
+          # 与本仓库已有的发布惯例一致：安装包旁边配一份 .sha256
+          ( cd out && sha256sum "$NAME" > "$NAME.sha256" )
+          # 顺手校验包有效性：签名坏了在这里就能看出来，而不是等用户装不上
+          if [[ "${{ steps.meta.outputs.is_release }}" == "true" ]]; then
+            BT="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f -print -quit)"
+            if [[ -z "$BT" ]]; then
+              echo "::error::$ANDROID_HOME/build-tools 下没有 apksigner，无法验证签名"
+              exit 1
+            fi
+            "$BT" verify --print-certs "out/$NAME"
+          fi
+          ls -lh out/
+
+      - name: 上传 APK 为 workflow 产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-apk-${{ steps.meta.outputs.version }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 30
+
+      # ── 发布 ────────────────────────────────────────────────
+      # 推 tag 时自动发；workflow_dispatch 只出 artifact，不碰 Release ——
+      # Release 是公开可见、推出去收不回来的动作，手动触发时不该顺带发生。
+      - name: 发布到 GitHub Release
+        if: steps.meta.outputs.is_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Release 可能已由构建仓库/其他工作流创建：存在就补附件，不存在才新建，
+          # 避免「tag 已经推了但 Release 没建」时整条流程卡死。
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/*.apk out/*.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" out/*.apk out/*.sha256 \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Agent2API $VERSION" \
+              --notes "Android APK：Agent2API-${VERSION}-android.apk"
+          fi
