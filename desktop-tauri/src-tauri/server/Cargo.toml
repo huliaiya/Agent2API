@@ -177,7 +177,7 @@ ed25519-dalek = { version = "2", default-features = false, features = ["fast", "
 
 [target.'cfg(target_os = "android")'.dependencies]
 # rquickjs-sys 0.14 没带 aarch64-linux-android 的预生成 bindings（只有
-desktop 三平台），Android 上只能构建期用 bindgen 现生成。
+# desktop 三平台），Android 上只能构建期用 bindgen 现生成。
 # 挂在 target 下面：桌面构建不该因此多一个 libclang 依赖。
 rquickjs = { version = "0.14", features = ["futures", "bindgen"] }
 
