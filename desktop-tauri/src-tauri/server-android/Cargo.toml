@@ -24,4 +24,4 @@ crate-type = ["cdylib"]
 agent2api-server = { path = "../server" }
 # 只用到 JNIEnv / JString 与 jstring 返回类型，不引 Android 相关扩展。
 jni = "0.21"
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }

@@ -40,7 +40,8 @@
 use std::net::IpAddr;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use tokio::time::Instant;
 
 use agent2api_server::server::{
     access, config, logging, start_managed, ServerHandle, ServerState,
